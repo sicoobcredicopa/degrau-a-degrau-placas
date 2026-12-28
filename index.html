@@ -64,8 +64,7 @@
   <!-- cadastro (uma vez só) -->
   <section class="card" id="cad" hidden>
     <h1 style="font-size:24px">Bem-vindo ao Desafio!</h1>
-    <p class="mute" style="margin:6px 0 14px">Digite seu CPF uma única vez. Depois disso, é só ler as placas da escada.</p>
-    <div class="avisobox" id="cadInstalar" hidden style="margin:0 0 14px"><b>📲 Antes, instale o app</b><span class="small">No iPhone, o Safari e o app da Tela de Início guardam o cadastro separados. Para cadastrar uma vez só: toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>, abra o app pelo ícone e faça o cadastro lá.</span></div>
+    <p class="mute" style="margin:6px 0 14px">Digite seu CPF uma única vez. Depois disso, é só apontar a câmera do celular para a placa do andar.</p>
     <form id="cadForm" autocomplete="off" style="display:grid;gap:10px">
       <input id="cadMat" class="mat" inputmode="numeric" maxlength="14" placeholder="CPF" required aria-label="CPF">
       <button class="btn">Continuar</button>
@@ -80,7 +79,7 @@
   <!-- uso diário -->
   <section id="main" hidden style="display:grid;gap:16px">
     <div class="hello"><span>Olá, <b id="hNome"></b></span><span class="mute small" id="hMat"></span></div>
-    <button class="scan" id="abrir">
+    <button class="scan" id="abrir" hidden>
       <svg width="64" height="64" viewBox="0 0 56 56" aria-hidden="true" fill="none" stroke="#fff" stroke-width="4"><path d="M4 16V4h12M40 4h12v12M52 40v12H40M16 52H4V40"/><rect x="16" y="16" width="24" height="24" rx="3"/></svg>
       Ler QR Code
       <span style="font-weight:400;font-size:15px;opacity:.9">Aponte para a placa do andar</span>
@@ -102,10 +101,8 @@
       <div class="tile"><b id="sYear">0</b><span class="small mute">no ano</span></div>
     </div>
     <section class="card"><h3>Meus check-ins</h3><ul class="hist" id="hist"><li class="mute">Nenhum check-in ainda.</li></ul></section>
-    <details class="small mute"><summary style="cursor:pointer;min-height:44px">Como instalar o app no celular</summary>
-      <p style="margin:4px 0">iPhone (Safari): Compartilhar → Adicionar à Tela de Início.</p>
-      <p style="margin:4px 0"><b>Para o iPhone não pedir a câmera toda vez:</b> no Safari, toque em <b>aA</b> (ou no ícone ao lado do endereço) → <b>Ajustes do Site</b> → <b>Câmera</b> → <b>Permitir</b>. Ou leia a placa direto pela câmera do iPhone: o check-in abre sozinho no app.</p>
-      <p style="margin:4px 0">Android (Chrome): menu ⋮ → Instalar app.</p>
+    <details class="small mute"><summary style="cursor:pointer;min-height:44px">Como fazer o check-in</summary>
+      <p style="margin:4px 0">Abra a câmera do celular, aponte para a placa do andar e toque no link que aparecer. O check-in é automático.</p>
       <p style="margin:4px 0">Seu CPF fica ligado a este celular. Para trocar de celular, procure a comissão do desafio.</p>
     </details>
   </section>
@@ -333,7 +330,7 @@ function avisoCard(txt){const box=$('avisoBox');if(!me.m){box.hidden=true;return
   const pode=suportaAviso(),perm=pode?Notification.permission:'';
   if(pode&&perm==='granted'&&ls.get('ddg2-aviso')===me.m){box.hidden=true;return}
   box.hidden=false;
-  if(ehIOS&&!instalado()){box.innerHTML='<b>🔔 Receba aviso quando sair quiz</b><span class="small">No iPhone, os avisos só funcionam com o app na tela de início: toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b> e abra o app pelo ícone.</span>';return}
+  if(ehIOS&&!instalado()){box.hidden=true;return}
   if(!pode){box.hidden=true;return}
   if(perm==='denied'){box.innerHTML='<b>🔔 Avisos bloqueados</b><span class="small">Para receber aviso de quiz, permita as notificações do Degrau a Degrau nos Ajustes do celular.</span>';return}
   box.innerHTML='<b>🔔 Avisos de quiz</b><span class="small">Receba uma notificação no celular quando sair quiz novo.</span>'+(txt?'<span class="small" style="color:var(--err)">'+esc(txt)+'</span>':'')+'<button class="btn" id="avisoAtivar">Ativar avisos</button>';
@@ -397,7 +394,7 @@ $('qzEnviar').addEventListener('click',async()=>{const out=$('qzMsg'),n=+$('qzPe
 function fromHash(){if(/p-[1-5]-/i.test(location.hash))processar(location.hash)}
 /* pede ao celular para não apagar o cadastro guardado */
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
-$('cadInstalar').hidden=!(ehIOS&&!instalado());
+$('abrir').hidden=!instalado();
 /* mostra a tela certa só depois de tudo carregado */
 telas();
 fromHash();addEventListener('hashchange',fromHash);
