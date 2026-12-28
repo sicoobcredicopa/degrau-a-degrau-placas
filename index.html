@@ -317,9 +317,22 @@ function processar(txt){const q=ler(txt);const out=$('msg');
     let feito=false;const t=setTimeout(()=>{if(!feito)$('tkS').textContent='Sem internet agora. O check-in será enviado sozinho quando a conexão voltar.'},6000);
     b.commit().then(()=>{feito=true;clearTimeout(t);item.st='confirmado';save();render();$('tkS').textContent='Confirmado no sistema.';verQuiz(true)})
      .catch(err=>{feito=true;clearTimeout(t);recemCheckin=false;fecharAvisoQuiz();item.st='recusado';save();render();verQuiz();
-       ticket(false,q.a,agora,'Check-in recusado',err&&err.code==='permission-denied'?'Check-in sequencial não permitido, ou a placa é de outro mês. No mesmo andar, aguarde 1 hora entre um check-in e outro.':'Não foi possível registrar. Tente de novo.')});
+       ticket(false,q.a,agora,'Check-in recusado','Verificando o motivo…');
+       if(err&&err.code==='permission-denied')motivoRecusa(q.a,lido).then(t=>{$('tkS').textContent=t});else $('tkS').textContent='Não foi possível registrar. Tente de novo.'});
   }finally{ocupado=false;if(location.hash)try{history.replaceState(null,'',location.pathname)}catch(e){}}
 }
+/* quando o sistema recusa, descobre o motivo para mostrar na tela */
+async function motivoRecusa(andar,lido){
+  try{const [v,e,g]=await Promise.all([direto('/vinculos/'+me.m),direto('/estado/'+me.m),direto('/config/geral')]);
+    if(!v||texto(v,'uid')!==uid)return 'O cadastro deste celular foi resetado. Faça o cadastro de novo.';
+    const mapa=(c)=>(e&&e[c]&&e[c].mapValue&&e[c].mapValue.fields)||{},k='a'+andar,cel=mapa('porCel')[k],srv=mapa('por')[k];
+    const ult=cel?+cel.integerValue:srv?new Date(srv.timestampValue).getTime():0,iv=g&&g.intervaloMin,min=+((iv&&(iv.integerValue||iv.doubleValue))||C.intervaloMesmoAndarMin);
+    if(ult&&lido-ult<min*60000)return 'Você já registrou o '+andar+'º andar às '+hora(new Date(ult))+'. Aguarde o intervalo para repetir.';
+    const h=g&&g.horario&&g.horario.mapValue&&g.horario.mapValue.fields;
+    if(h&&h.ativo&&h.ativo.booleanValue){const hr=C.horaNum(new Date(lido)),ini=+h.ini.integerValue,fim=+h.fim.integerValue;if(hr<ini||hr>=fim)return 'Check-in só vale das '+ini+'h às '+fim+'h.'}
+    return 'Esta placa está com um código antigo. Avise a comissão para imprimir a placa atual do '+andar+'º andar.';
+  }catch(x){return 'Não foi possível registrar. Tente de novo.'}}
+
 /* ---------- avisos no celular (notificação quando sai quiz) ---------- */
 let vapid=null;
 const instalado=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
