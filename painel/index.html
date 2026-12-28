@@ -162,7 +162,11 @@ td.n,th.n{text-align:right;white-space:nowrap}
       </section>
     </div>
     <section class="card" style="margin-top:18px"><h2 class="h3">Colaboradores e celulares</h2><p class="mute small" style="margin:-6px 0 8px">Cada CPF fica ligado a um celular. Resetar celular: a pessoa pode se cadastrar de novo (celular novo ou teste), sem perder os pontos. Lixeira: apaga a pessoa e tudo dela (cadastro, celular, check-ins e quiz).</p>
-      <div class="scroll"><table class="stack"><thead><tr><th>Nome</th><th>CPF</th><th>App</th><th></th></tr></thead><tbody id="cRows"></tbody></table></div></section>
+      <div class="scroll"><table class="stack"><thead><tr><th>Nome</th><th>CPF</th><th>App</th><th></th></tr></thead><tbody id="cRows"></tbody></table></div>
+      <div style="margin-top:14px"><button class="btn alt" id="cTudo" style="color:#b42318;display:inline-flex;align-items:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>Apagar todos os colaboradores</button>
+        <div id="cTudoConf" hidden style="margin-top:10px"><p class="small" style="margin:0 0 8px;color:#b42318">Apaga <b>todos</b>: cadastros, celulares, check-ins e respostas de quiz. Não tem como desfazer. Se precisar do histórico, baixe o Excel antes. Digite <b>APAGAR</b> para confirmar.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="cTudoTxt" placeholder="APAGAR" autocomplete="off" style="max-width:180px"><button class="btn" id="cTudoSim" style="background:#b42318">Apagar tudo</button><button class="btn alt" id="cTudoNao">Cancelar</button></div></div>
+        <p id="cTudoMsg" class="msg small" role="status"></p></div></section>
   </section>
 
   <!-- QUIZ -->
@@ -276,7 +280,7 @@ else firebase.auth().onAuthStateChanged(async u=>{unsubs.forEach(f=>f());unsubs=
   unsubs.push(db.collection('quizzes').onSnapshot(s=>{quizzes={};s.docs.forEach(x=>{const d=x.data();quizzes[x.id]=Object.assign({},d,{criadoMs:d.criadoEm?d.criadoEm.toMillis():Date.now()})});qzRender()},()=>{}));
   unsubs.push(db.collection('quizRespostas').onSnapshot(s=>{respQ=s.docs.map(x=>{const d=x.data();if(!d.ts)return null;const t=d.ts.toDate();return {matricula:d.matricula,quizId:d.quizId,acertou:!!d.acertou,bonus:d.bonus||0,respostas:Array.isArray(d.respostas)?d.respostas:[],ms:t.getTime(),dia:dia(t),mes:mes(t),ano:ano(t),hora:hora(t),br:br(t)}}).filter(Boolean);
     bon=respQ.filter(r=>r.acertou).map(r=>({matricula:r.matricula,andar:0,deg:r.bonus,ms:r.ms,dia:r.dia,mes:r.mes,ano:r.ano,hora:r.hora,br:r.br,origem:'quiz',quizId:r.quizId}));render();qzRender()},()=>{}));
-  unsubs.push(db.collection('checkins').onSnapshot(s=>{all=s.docs.map(x=>{const d=x.data();if(!d.ts)return null;const t=d.ts.toDate();return {id:x.id,matricula:d.matricula,andar:d.andar,deg:d.degraus||dg(d.andar),ms:t.getTime(),dia:dia(t),mes:mes(t),ano:ano(t),hora:hora(t),br:br(t),origem:d.origem||''}}).filter(Boolean);render()},e=>msg($('note'),'Não foi possível ler os check-ins.',true)));
+  unsubs.push(db.collection('checkins').onSnapshot(s=>{all=s.docs.map(x=>{const d=x.data();if(!d.ts)return null;const env=d.ts.toDate(),off=d.origem==='placa'&&!!d.tsCel&&env.getTime()-d.tsCel>120000,t=off?new Date(d.tsCel):env;return {off,id:x.id,matricula:d.matricula,andar:d.andar,deg:d.degraus||dg(d.andar),ms:t.getTime(),dia:dia(t),mes:mes(t),ano:ano(t),hora:hora(t),br:br(t),origem:d.origem||''}}).filter(Boolean);render()},e=>msg($('note'),'Não foi possível ler os check-ins.',true)));
 });
 $('lForm').addEventListener('submit',async e=>{e.preventDefault();msg($('lMsg'),'Entrando…');
   try{await firebase.auth().signInWithEmailAndPassword($('lEmail').value.trim(),$('lSenha').value);msg($('lMsg'),'')}catch(err){msg($('lMsg'),'E-mail ou senha incorretos.',true)}});
@@ -321,13 +325,13 @@ function lRender(){const mo=$('lMonth').value,q=$('lSearch').value.trim().toLowe
   const l=all.filter(c=>c.mes===mo&&(!fl||String(c.andar)===fl)&&(!q||c.matricula.toLowerCase().includes(q)||nome(c.matricula).toLowerCase().includes(q))).sort((a,b)=>b.ms-a.ms);
   $('lTitle').textContent='Check-ins de '+$('lMonth').selectedOptions[0].textContent;
   $('lSum').textContent=fmt(l.length)+' check-ins · '+fmt(new Set(l.map(c=>c.matricula)).size)+' pessoas · '+fmt(soma(l))+' degraus';
-  $('lRows').innerHTML=l.length?l.map(c=>`<tr><td>${esc(c.br)}</td><td>${esc(c.hora)}</td><td><strong>${esc(nome(c.matricula)||'—')}</strong></td><td>${esc(c.matricula)}</td><td class="n">${esc(c.andar)}º</td><td class="n">${c.deg}</td><td>${c.origem==='manual'?'Manual':'Placa'}</td></tr>`).join(''):'<tr><td colspan="7" class="mute">Nenhum check-in encontrado.</td></tr>'}
+  $('lRows').innerHTML=l.length?l.map(c=>`<tr><td>${esc(c.br)}</td><td>${esc(c.hora)}</td><td><strong>${esc(nome(c.matricula)||'—')}</strong></td><td>${esc(c.matricula)}</td><td class="n">${esc(c.andar)}º</td><td class="n">${c.deg}</td><td>${c.origem==='manual'?'Manual':c.off?'Placa (sem internet)':'Placa'}</td></tr>`).join(''):'<tr><td colspan="7" class="mute">Nenhum check-in encontrado.</td></tr>'}
 ['lMonth','lFloor'].forEach(i=>$(i).addEventListener('change',lRender));$('lSearch').addEventListener('input',lRender);
 
 /* Excel */
 $('pXlsx').addEventListener('click',async()=>{if(typeof XLSX==='undefined')return msg($('note'),'O gerador de Excel não carregou. Recarregue a página.',true);
   const mo=$('pMonth').value,y=+mo.slice(0,4),wb=XLSX.utils.book_new(),ord=[...all].sort((a,b)=>a.ms-b.ms);
-  const s1=XLSX.utils.aoa_to_sheet([['Data','Hora','CPF','Nome','Andar','Degraus','Origem'],...ord.map(c=>[c.br,c.hora,c.matricula,nome(c.matricula),c.andar,c.deg,c.origem==='manual'?'Manual':'Placa'])]);s1['!cols']=[{wch:12},{wch:8},{wch:12},{wch:28},{wch:8},{wch:9},{wch:9}];XLSX.utils.book_append_sheet(wb,s1,'Todos os check-ins');
+  const s1=XLSX.utils.aoa_to_sheet([['Data','Hora','CPF','Nome','Andar','Degraus','Origem'],...ord.map(c=>[c.br,c.hora,c.matricula,nome(c.matricula),c.andar,c.deg,c.origem==='manual'?'Manual':c.off?'Placa (sem internet)':'Placa'])]);s1['!cols']=[{wch:12},{wch:8},{wch:12},{wch:28},{wch:8},{wch:9},{wch:9}];XLSX.utils.book_append_sheet(wb,s1,'Todos os check-ins');
   /* uma linha por pessoa: check-ins, degraus subindo, quiz e total */
   const linha=(k,ck,rq)=>{const c=ck.filter(x=>x.matricula===k),q=rq.filter(x=>x.matricula===k),ok=q.filter(x=>x.acertou),pq=ok.reduce((t,x)=>t+(x.bonus||0),0),dg=soma(c);
     return {k,n:c.length,dg,qr:q.length,qa:ok.length,pq,tot:dg+pq}};
@@ -381,6 +385,20 @@ $('cRows').addEventListener('click',async e=>{const d=e.target.closest('[data-de
   if(libConf!==m){libConf=m;delConf=null;render();return}libConf=null;
   try{const bt=db.batch();bt.delete(db.doc('vinculos/'+m));if(v.uid){bt.delete(db.doc('dispositivos/'+v.uid));bt.delete(db.doc('pushSubs/'+v.uid))}await bt.commit();msg($('note'),'Celular resetado para a matrícula '+m+'. A pessoa já pode se cadastrar de novo.')}catch(err){msg($('note'),'Não foi possível liberar.',true)}});
 $('mDia').value=dia(new Date());$('mHora').value=hora(new Date());
+/* apagar todos os colaboradores de uma vez */
+const fecharTudo=()=>{$('cTudoConf').hidden=true;$('cTudoTxt').value=''};
+$('cTudo').addEventListener('click',()=>{$('cTudoConf').hidden=false;msg($('cTudoMsg'),'');$('cTudoTxt').focus()});
+$('cTudoNao').addEventListener('click',fecharTudo);
+$('cTudoSim').addEventListener('click',async()=>{const out=$('cTudoMsg'),bt=$('cTudoSim');
+  if($('cTudoTxt').value.trim().toUpperCase()!=='APAGAR')return msg(out,'Digite APAGAR para confirmar.',true);
+  bt.disabled=true;msg(out,'Apagando…');
+  try{/* o cadastro (colaboradores) fica por último: se cair no meio, dá para repetir */
+    for(const c of ['checkins','quizRespostas','estado','pushSubs','vinculos','dispositivos','colaboradores']){
+      const q=await db.collection(c).get({source:'server'});
+      for(let i=0;i<q.docs.length;i+=400){const b=db.batch();q.docs.slice(i,i+400).forEach(d=>b.delete(d.ref));await b.commit()}}
+    fecharTudo();msg(out,'Todos os colaboradores foram apagados.')}
+  catch(e){msg(out,'Não foi possível apagar tudo. Verifique a internet e tente de novo.',true)}
+  finally{bt.disabled=false}});
 $('mSave').addEventListener('click',async()=>{const out=$('mMsg'),m=cpf($('mMat').value),a=+$('mAndar').value;
   if(!m)return msg(out,'Digite os 11 números do CPF.',true);if(!colab[m])return msg(out,'CPF não cadastrado.',true);
   const t=new Date($('mDia').value+'T'+($('mHora').value||'12:00')+':00-03:00');if(isNaN(t))return msg(out,'Data ou hora inválida.',true);
