@@ -29,6 +29,15 @@ service cloud.firestore {
       let h = get(/databases/$(database)/documents/config/geral).data.horario;
       return h.ativo == false || (horaLocal() >= h.ini && horaLocal() < h.fim);
     }
+    // hora da leitura no celular (para check-ins enviados depois, sem internet na hora)
+    function horarioDaLeitura(ms) {
+      let h = get(/databases/$(database)/documents/config/geral).data.horario;
+      let hl = (ms / 3600000 + 21) % 24;
+      return h.ativo == false || (hl >= h.ini && hl < h.fim);
+    }
+    function intervaloMs() {
+      return get(/databases/$(database)/documents/config/geral).data.get('intervaloMin', 60) * 60000;
+    }
 
     // ---------- configuração ----------
     match /config/acesso  { allow read: if isAdmin(); allow write: if false; }   // lista de e-mails dos administradores (editada no console)
@@ -108,7 +117,7 @@ service cloud.firestore {
     function chave() { return 'a' + string(request.resource.data.ultimoAndar); }
     function estadoNovoOk() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['ultimoTs', 'ultimoAndar', 'por'])
+      return d.keys().hasOnly(['ultimoTs', 'ultimoAndar', 'por', 'cel', 'porCel'])
         && d.ultimoTs == request.time
         && d.ultimoAndar is int && d.ultimoAndar >= 1 && d.ultimoAndar <= 5
         && d.por[chave()] == request.time;
@@ -117,11 +126,28 @@ service cloud.firestore {
       allow get: if dono(m) || isAdmin();
       allow list, delete: if isAdmin();
       allow create: if dono(m) && estadoNovoOk()
-        && request.resource.data.por.keys().hasOnly([chave()]);
+        && request.resource.data.por.keys().hasOnly([chave()])
+        && (!('cel' in request.resource.data) || (leituraOk() && request.resource.data.porCel.keys().hasOnly([chave()])));
       allow update: if dono(m) && estadoNovoOk()
-        && request.time > resource.data.ultimoTs + duration.value(5, 's')
-        && (!(chave() in resource.data.por) || request.time > resource.data.por[chave()] + duration.value(get(/databases/$(database)/documents/config/geral).data.get('intervaloMin', 60), 'm'))
-        && request.resource.data.por.diff(resource.data.por).affectedKeys().hasOnly([chave()]);
+        && request.resource.data.por.diff(resource.data.por).affectedKeys().hasOnly([chave()])
+        && (request.resource.data.diff(resource.data).affectedKeys().hasAny(['cel'])
+          // app novo: intervalos contados pela hora da leitura
+          ? (leituraOk()
+             && request.resource.data.cel >= resource.data.get('cel', 0) + 5000
+             && request.resource.data.porCel.diff(resource.data.get('porCel', {})).affectedKeys().hasOnly([chave()])
+             && request.resource.data.cel >= resource.data.get('porCel', {}).get(chave(), 0) + intervaloMs())
+          // app antigo: intervalos contados pela hora do servidor
+          : (request.resource.data.get('porCel', {}) == resource.data.get('porCel', {})
+             && request.time > resource.data.ultimoTs + duration.value(5, 's')
+             && (!(chave() in resource.data.por) || request.time > resource.data.por[chave()] + duration.value(intervaloMs(), 'ms'))));
+    }
+    // a leitura pode ter até 72 horas (sem internet) e não pode estar no futuro
+    function leituraOk() {
+      let d = request.resource.data;
+      return d.cel is int
+        && d.cel <= request.time.toMillis() + 300000
+        && d.cel >= request.time.toMillis() - 259200000
+        && d.porCel[chave()] == d.cel;
     }
 
     // ---------- check-ins ----------
@@ -132,6 +158,16 @@ service cloud.firestore {
         && d.andar is int && d.andar >= 1 && d.andar <= 5
         && d.degraus == degrausDo(d.andar)
         && d.ts is timestamp;
+    }
+    // o check-in do app novo usa a mesma hora de leitura registrada no estado
+    function celConfere(m) {
+      let dep = getAfter(/databases/$(database)/documents/estado/$(m)).data;
+      return exists(/databases/$(database)/documents/estado/$(m))
+          && get(/databases/$(database)/documents/estado/$(m)).data.get('cel', 0) == dep.get('cel', 0)
+        ? dentroDoHorario()
+        : ('cel' in dep
+          ? dep.cel == request.resource.data.tsCel && horarioDaLeitura(request.resource.data.tsCel)
+          : dentroDoHorario());
     }
     match /checkins/{id} {
       allow read, delete: if isAdmin();
@@ -147,7 +183,7 @@ service cloud.firestore {
           && request.resource.data.codigo == get(/databases/$(database)/documents/config/codigos).data['a' + string(request.resource.data.andar)]
           && getAfter(/databases/$(database)/documents/estado/$(request.resource.data.matricula)).data.ultimoTs == request.time
           && getAfter(/databases/$(database)/documents/estado/$(request.resource.data.matricula)).data.ultimoAndar == request.resource.data.andar
-          && dentroDoHorario())
+          && celConfere(request.resource.data.matricula))
       );
     }
   }

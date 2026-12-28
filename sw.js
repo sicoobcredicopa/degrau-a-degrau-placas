@@ -1,5 +1,5 @@
 // Guarda o app no celular para abrir sem internet.
-const CACHE = 'placas-v15';
+const CACHE = 'placas-v16';
 const FILES = ['./', './index.html', './style.css', './config.js', './common.js', './logo.png', './icon-192.png', './icon-512.png', './manifest.webmanifest',
   './lib/firebase-app-compat.js', './lib/firebase-auth-compat.js', './lib/firebase-firestore-compat.js', './lib/jsQR.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
@@ -7,8 +7,9 @@ self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Pr
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.includes('/painel/')) return;
-  e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)).catch(() => {}); return r; })
-    .catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('./index.html'))));
+  const rede = fetch(e.request).then(r => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)).catch(() => {}); } return r; });
+  e.waitUntil(rede.catch(() => {}));
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(r => r || rede.catch(() => caches.match('./index.html'))));
 });
 
 // Avisos de quiz: mostra a notificação e abre o app ao tocar nela.
