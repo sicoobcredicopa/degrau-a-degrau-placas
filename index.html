@@ -64,10 +64,10 @@
   <!-- cadastro (uma vez só) -->
   <section class="card" id="cad" hidden>
     <h1 style="font-size:24px">Bem-vindo ao Desafio!</h1>
-    <p class="mute" style="margin:6px 0 14px">Digite sua matrícula uma única vez. Depois disso, é só ler as placas da escada.</p>
+    <p class="mute" style="margin:6px 0 14px">Digite seu CPF uma única vez. Depois disso, é só ler as placas da escada.</p>
     <div class="avisobox" id="cadInstalar" hidden style="margin:0 0 14px"><b>📲 Antes, instale o app</b><span class="small">No iPhone, o Safari e o app da Tela de Início guardam o cadastro separados. Para cadastrar uma vez só: toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>, abra o app pelo ícone e faça o cadastro lá.</span></div>
     <form id="cadForm" autocomplete="off" style="display:grid;gap:10px">
-      <input id="cadMat" class="mat" inputmode="numeric" maxlength="12" placeholder="Matrícula" required aria-label="Matrícula">
+      <input id="cadMat" class="mat" inputmode="numeric" maxlength="14" placeholder="CPF" required aria-label="CPF">
       <button class="btn">Continuar</button>
     </form>
     <div id="cadOk" hidden style="margin-top:14px;display:grid;gap:10px">
@@ -106,7 +106,7 @@
       <p style="margin:4px 0">iPhone (Safari): Compartilhar → Adicionar à Tela de Início.</p>
       <p style="margin:4px 0"><b>Para o iPhone não pedir a câmera toda vez:</b> no Safari, toque em <b>aA</b> (ou no ícone ao lado do endereço) → <b>Ajustes do Site</b> → <b>Câmera</b> → <b>Permitir</b>. Ou leia a placa direto pela câmera do iPhone: o check-in abre sozinho no app.</p>
       <p style="margin:4px 0">Android (Chrome): menu ⋮ → Instalar app.</p>
-      <p style="margin:4px 0">Sua matrícula fica ligada a este celular. Para trocar de celular, procure a comissão do desafio.</p>
+      <p style="margin:4px 0">Seu CPF fica ligado a este celular. Para trocar de celular, procure a comissão do desafio.</p>
     </details>
   </section>
 </main>
@@ -135,7 +135,7 @@
 <script src="common.js"></script>
 <script>
 {
-const C=window.DDG,{esc,dia,mes,ano,hora,br,fmt,clean,dg,ls,msg}=C;
+const C=window.DDG,{esc,dia,mes,ano,hora,br,fmt,clean,cpf,mascara,dg,ls,msg}=C;
 const $=id=>document.getElementById(id);
 const ST=()=>firebase.firestore.FieldValue.serverTimestamp();
 let uid=null,me={m:clean(ls.get('ddg2-mat')),nome:ls.get('ddg2-nome')||''},pendente=null;
@@ -152,7 +152,7 @@ function render(){const ok=hist.filter(h=>h.st!=='recusado'&&h.m===me.m);const n
   const l=hist.filter(h=>h.m===me.m).slice(0,30);
   $('hist').innerHTML=l.length?l.map(h=>{const t=new Date(h.ms);return `<li><span>${esc(br(t).slice(0,5))} · ${esc(hora(t))} · <span class="pill">${h.quiz?'Quiz +'+esc(h.deg):esc(h.a)+'º andar'}</span></span><span class="st ${esc(h.st)}">${esc(rot[h.st]||'')}</span></li>`}).join(''):'<li class="mute">Nenhum check-in ainda.</li>'}
 
-function telas(){const reg=!!(me.m&&me.nome);$('cad').hidden=reg;$('main').hidden=!reg;if(reg){$('hNome').textContent=me.nome.split(' ')[0];$('hMat').textContent='Matrícula '+me.m;render();try{avisoCard()}catch(e){}if(uid){ouvir();verQuiz()}}}
+function telas(){const reg=!!(me.m&&me.nome);$('cad').hidden=reg;$('main').hidden=!reg;if(reg){$('hNome').textContent=me.nome.split(' ')[0];$('hMat').textContent='CPF '+mascara(me.m);render();try{avisoCard()}catch(e){}if(uid){ouvir();verQuiz()}}}
 
 /* conexão */
 if(!C.configurado){$('aviso').hidden=false;$('aviso').textContent='O app ainda não foi ligado ao banco de dados. Avise a comissão.';}
@@ -166,19 +166,19 @@ else{
 
 /* cadastro */
 let achado=null;
-$('cadForm').addEventListener('submit',async e=>{e.preventDefault();const m=clean($('cadMat').value),out=$('cadMsg');$('cadOk').hidden=true;
-  if(!m)return msg(out,'Digite a matrícula.',true);if(!uid)return msg(out,'Conectando… tente de novo em instantes.',true);
+$('cadForm').addEventListener('submit',async e=>{e.preventDefault();const m=cpf($('cadMat').value),out=$('cadMsg');$('cadOk').hidden=true;
+  if(!m)return msg(out,'Digite os 11 números do CPF.',true);if(!uid)return msg(out,'Conectando… tente de novo em instantes.',true);
   msg(out,'Procurando…');
-  try{const s=await C.comTempo(C.db.doc('colaboradores/'+m).get(),12000);if(!s.exists)return msg(out,'Matrícula não encontrada. Procure a comissão do desafio.',true);
-    achado={m,nome:s.data().nome||('Matrícula '+m)};$('cadNome').textContent=achado.nome;$('cadOk').hidden=false;msg(out,'')}
+  try{const s=await C.comTempo(C.db.doc('colaboradores/'+m).get(),12000);if(!s.exists)return msg(out,'CPF não encontrado. Procure a comissão do desafio.',true);
+    achado={m,nome:s.data().nome||('CPF '+mascara(m))};$('cadNome').textContent=achado.nome;$('cadOk').hidden=false;msg(out,'')}
   catch(err){msg(out,err&&err.code==='tempo'?C.semRede:'Sem conexão. O cadastro precisa de internet.',true)}});
 $('cadNao').addEventListener('click',()=>{$('cadOk').hidden=true;achado=null;$('cadMat').value='';$('cadMat').focus()});
 $('cadSim').addEventListener('click',async()=>{const out=$('cadMsg');if(!achado)return;
   msg(out,'Cadastrando…');
   try{const v=await C.comTempo(C.db.doc('vinculos/'+achado.m).get(),12000);
-    if(v.exists&&v.data().uid!==uid)return msg(out,'Esta matrícula já foi cadastrada em outro lugar: outro celular, ou o Safari/navegador em vez do app da Tela de Início (eles guardam o cadastro separados). Abra o app onde você se cadastrou ou peça à comissão para resetar o celular.',true);
+    if(v.exists&&v.data().uid!==uid)return msg(out,'Este CPF já foi cadastrado em outro lugar: outro celular, ou o Safari/navegador em vez do app da Tela de Início (eles guardam o cadastro separados). Abra o app onde você se cadastrou ou peça à comissão para resetar o celular.',true);
     if(!v.exists){const dv=await C.comTempo(C.db.doc('dispositivos/'+uid).get(),12000);
-      if(dv.exists&&dv.data().matricula!==achado.m)return msg(out,'Este celular já está ligado a outra matrícula. Procure a comissão.',true);
+      if(dv.exists&&dv.data().matricula!==achado.m)return msg(out,'Este celular já está ligado a outro CPF. Procure a comissão.',true);
       const b=C.db.batch();b.set(C.db.doc('vinculos/'+achado.m),{uid,criadoEm:ST()});b.set(C.db.doc('dispositivos/'+uid),{matricula:achado.m});await C.comTempo(b.commit(),15000)}
     msg(out,'');
     me={m:achado.m,nome:achado.nome};ls.set('ddg2-mat',me.m);ls.set('ddg2-nome',me.nome);telas();

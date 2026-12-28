@@ -30,6 +30,9 @@
     br: d => { const p = partes(d); return p.day + "/" + p.month + "/" + p.year; },
     fmt: n => Number(n || 0).toLocaleString("pt-BR"),
     clean: s => String(s || "").replace(/[^0-9A-Za-z]/g, "").slice(0, 12),
+    // CPF: só números; repõe zeros à esquerda que o Excel apaga
+    cpf: s => { const d = String(s || "").replace(/\D/g, ""); return d.length >= 8 && d.length <= 11 ? d.padStart(11, "0") : ""; },
+    mascara: c => /^\d{11}$/.test(c) ? "***." + c.slice(3, 6) + "." + c.slice(6, 9) + "-**" : c,
     dg: a => C.degraus[a] || 0,
     acumulado: a => { let t = 0; for (let i = 1; i <= a; i++) t += C.degraus[i] || 0; return t; },
     ls: {
