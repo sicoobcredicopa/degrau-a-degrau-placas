@@ -294,7 +294,17 @@ function ultimos(){const por={};let ult=0;
   hist.forEach(h=>{if(h.m!==me.m||h.quiz||h.st==='recusado')return;const k='a'+h.a;if(!por[k]||h.ms>por[k])por[k]=h.ms;if(h.ms>ult)ult=h.ms});
   return {por,ult}}
 
-function processar(txt){const q=ler(txt);const out=$('msg');
+/* antes de bloquear por intervalo, confere no servidor: a comissão pode ter resetado ou zerado */
+async function ultimosNoServidor(){
+  try{const e=await C.comTempo(direto('/estado/'+me.m),4000),por={};let ult=0;
+    if(e){const mapa=c=>(e[c]&&e[c].mapValue&&e[c].mapValue.fields)||{};
+      Object.entries(mapa('por')).forEach(([k,v])=>{if(v.timestampValue)por[k]=new Date(v.timestampValue).getTime()});
+      Object.entries(mapa('porCel')).forEach(([k,v])=>{por[k]=+v.integerValue});
+      ult=e.cel?+e.cel.integerValue:e.ultimoTs?new Date(e.ultimoTs.timestampValue).getTime():0}
+    hist.forEach(h=>{if(h.m!==me.m||h.quiz||h.st!=='pendente')return;const k='a'+h.a;if(!por[k]||h.ms>por[k])por[k]=h.ms;if(h.ms>ult)ult=h.ms});
+    return {por,ult}
+  }catch(x){return null}}
+async function processar(txt){const q=ler(txt);const out=$('msg');
   if(!q)return msg(out,'Este QR Code não é de uma placa do Desafio Degrau a Degrau.',true);
   if(!C.configurado)return msg(out,'O app ainda não foi ligado ao banco de dados.',true);
   if(!me.m||!uid){pendente=txt;msg($('cadMsg'),'Faça seu cadastro para registrar o check-in desta placa.');return}
@@ -302,7 +312,10 @@ function processar(txt){const q=ler(txt);const out=$('msg');
   try{
     const agora=new Date(),h=gCfg.horario||null,intMin=+(gCfg.intervaloMin||C.intervaloMesmoAndarMin);
     if(h&&h.ativo){const hr=C.horaNum(agora);if(hr<h.ini||hr>=h.fim)return msg(out,'Check-in só vale das '+h.ini+'h às '+h.fim+'h.',true)}
-    const u=ultimos(),pa=u.por['a'+q.a];
+    let u=ultimos();
+    const preso=x=>(x.por['a'+q.a]&&agora-x.por['a'+q.a]<intMin*60000)||(x.ult&&agora-x.ult<C.minEntreAndaresSeg*1000);
+    if(preso(u)&&navigator.onLine){const s=await ultimosNoServidor();if(s)u=s}
+    const pa=u.por['a'+q.a];
     if(pa){const p2=agora-pa,lim=intMin*60000;if(p2<lim){const f=Math.ceil((lim-p2)/60000);return msg(out,'Check-in sequencial não permitido. Você já fez check-in no '+q.a+'º andar. Aguarde '+(intMin%60===0?(intMin/60)+(intMin===60?' hora':' horas'):intMin+' minutos')+' para repetir: faltam '+f+' min.',true)}}
     if(u.ult&&agora-u.ult<C.minEntreAndaresSeg*1000)return msg(out,'Calma! Espere alguns segundos entre um andar e outro.',true);
     /* mostra na hora e grava em segundo plano (estado + check-in juntos) */
