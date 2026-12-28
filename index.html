@@ -313,10 +313,10 @@ function processar(txt){const q=ler(txt);const out=$('msg');
     b.set(C.db.collection('checkins').doc(),{matricula:me.m,andar:q.a,degraus:dg(q.a),ts:ST(),codigo:q.c,origem:'placa',tsCel:lido});
     const item={m:me.m,a:q.a,ms:lido,st:'pendente'};hist.unshift(item);save();render();
     ticket(true,q.a,agora,'Check-in registrado!','Enviando…');msg(out,'');
-    verQuiz(true);
+    recemCheckin=true;verQuiz(true);
     let feito=false;const t=setTimeout(()=>{if(!feito)$('tkS').textContent='Sem internet agora. O check-in será enviado sozinho quando a conexão voltar.'},6000);
     b.commit().then(()=>{feito=true;clearTimeout(t);item.st='confirmado';save();render();$('tkS').textContent='Confirmado no sistema.';verQuiz(true)})
-     .catch(err=>{feito=true;clearTimeout(t);item.st='recusado';save();render();verQuiz();
+     .catch(err=>{feito=true;clearTimeout(t);recemCheckin=false;fecharAvisoQuiz();item.st='recusado';save();render();verQuiz();
        ticket(false,q.a,agora,'Check-in recusado',err&&err.code==='permission-denied'?'Check-in sequencial não permitido, ou a placa é de outro mês. No mesmo andar, aguarde 1 hora entre um check-in e outro.':'Não foi possível registrar. Tente de novo.')});
   }finally{ocupado=false;if(location.hash)try{history.replaceState(null,'',location.pathname)}catch(e){}}
 }
@@ -351,14 +351,23 @@ async function salvarSub(){if(!vapid||!uid||!me.m)return;
 /* ---------- quiz: aparece depois de um check-in feito com o quiz liberado ---------- */
 function quizLiberado(){const cq=quizCfg;if(!cq||!cq.liberadoEm||!cq.liberadoEm.toMillis)return false;
   return !!(estLive&&estLive.ultimoTs&&estLive.ultimoTs.toMillis&&estLive.ultimoTs.toMillis()>=cq.liberadoEm.toMillis())}
-let qzAtual=null;
+let qzAtual=null,recemCheckin=false;
+/* aviso em destaque logo depois do check-in, quando há quiz para responder */
+function fecharAvisoQuiz(){const d=$('qzPop');if(d)d.remove()}
+function avisoQuiz(cq){if(!recemCheckin||$('qzPop'))return;recemCheckin=false;
+  const d=document.createElement('div');d.id='qzPop';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');d.setAttribute('aria-labelledby','qzPopT');
+  d.style.cssText='position:fixed;inset:0;z-index:50;background:rgba(0,54,65,.65);display:flex;align-items:center;justify-content:center;padding:20px';
+  d.innerHTML='<div class="card" style="max-width:340px;width:100%;text-align:center;display:grid;gap:12px"><div style="font-size:52px;line-height:1">🎯</div><h2 id="qzPopT" style="margin:0">Tem quiz liberado!</h2><p style="margin:0">Check-in feito. Acerte todas as perguntas e ganhe <b>+'+esc(cq.bonus)+' degraus</b>.</p><button class="btn" id="qzPopSim">Responder agora</button><button class="btn alt" id="qzPopNao">Depois</button></div>';
+  document.body.appendChild(d);
+  $('qzPopSim').addEventListener('click',()=>{fecharAvisoQuiz();abrirQuiz();setTimeout(()=>$('qz').scrollIntoView({behavior:'smooth'}),100)});
+  $('qzPopNao').addEventListener('click',fecharAvisoQuiz)}
 function verQuiz(aposCheckin){const box=$('qzCta');
   const cq=quizCfg;
   if(!me.m||!cq||!cq.ativo||!cq.id||quizResp||ls.get('ddg2-qr-'+cq.id+'-'+me.m)){box.hidden=true;return}
   const lib=cq.liberadoEm&&cq.liberadoEm.toMillis?cq.liberadoEm.toMillis():0;
   const libera=quizLiberado();
   qzAtual=cq;box.hidden=false;
-  if(libera){if(box.dataset.k==='lib'+cq.id){if(aposCheckin)box.scrollIntoView({behavior:'smooth',block:'center'});return}
+  if(libera){avisoQuiz(cq);if(box.dataset.k==='lib'+cq.id){if(aposCheckin)box.scrollIntoView({behavior:'smooth',block:'center'});return}
     box.dataset.k='lib'+cq.id;box.classList.remove('teaser');box.innerHTML='<b>Quiz liberado! 🎯</b><span>'+esc(cq.titulo||'Quiz')+'</span><span>Acerte todas as perguntas e ganhe <strong>+'+esc(cq.bonus)+' degraus</strong>.</span><button class="btn" id="qzAbrir">Responder quiz</button>';
     $('qzAbrir').addEventListener('click',abrirQuiz);if(aposCheckin)setTimeout(()=>box.scrollIntoView({behavior:'smooth',block:'center'}),300)}
   else{box.dataset.k='tea'+cq.id;box.classList.add('teaser');box.innerHTML='<b>Tem quiz valendo +'+esc(cq.bonus)+' degraus!</b><span class="small mute">Faça um check-in em uma placa para liberar o quiz.</span>'}
