@@ -155,31 +155,46 @@ function render(){const ok=hist.filter(h=>h.st!=='recusado'&&h.m===me.m);const n
 function telas(){const reg=!!(me.m&&me.nome);$('cad').hidden=reg;$('main').hidden=!reg;if(reg){$('hNome').textContent=me.nome.split(' ')[0];$('hMat').textContent='CPF '+mascara(me.m);render();try{avisoCard()}catch(e){}if(uid){ouvir();verQuiz()}}}
 
 /* conexão */
+let chegou;const pronto=new Promise(ok=>chegou=ok);
 if(!C.configurado){$('aviso').hidden=false;$('aviso').textContent='O app ainda não foi ligado ao banco de dados. Avise a comissão.';}
 else{
   firebase.auth().onAuthStateChanged(async u=>{if(!u){const tentar=async()=>{try{await C.comTempo(firebase.auth().signInAnonymously(),12000);$('aviso').hidden=true}catch(e){$('aviso').hidden=false;$('aviso').textContent=C.semRede+' Tentando de novo…';setTimeout(tentar,8000)}};tentar();return}
-    uid=u.uid;telas();conferirServidor();
+    uid=u.uid;chegou();telas();conferirServidor();
     if(me.m){try{const v=await C.db.doc('vinculos/'+me.m).get();if(v.exists&&v.data().uid!==uid||(!v.exists&&!v.metadata.fromCache))limparCadastro()}catch(e){}}
     if(pendente&&me.m){const p=pendente;pendente=null;processar(p)}
   });
 }
 
-/* cadastro */
+/* cadastro: pedidos diretos ao banco (um só por consulta), sem esperar a conexão ao vivo abrir */
 let achado=null;
+const nomeDoc=p=>'projects/'+C.firebase.projectId+'/databases/(default)/documents/'+p;
+async function direto(caminho,corpo){
+  return C.comTempo((async()=>{
+    const t=await firebase.auth().currentUser.getIdToken();
+    const r=await fetch(C.fsRest+caminho,{method:corpo?'POST':'GET',cache:'no-store',body:corpo?JSON.stringify(corpo):undefined,
+      headers:Object.assign({Authorization:'Bearer '+t},corpo?{'Content-Type':'application/json'}:{})});
+    if(r.status===404&&!corpo)return null;
+    if(!r.ok)throw{code:'http'+r.status};
+    return (await r.json()).fields||{};
+  })(),12000)}
+const texto=(f,k)=>(f&&f[k]&&f[k].stringValue)||'';
 $('cadForm').addEventListener('submit',async e=>{e.preventDefault();const m=cpf($('cadMat').value),out=$('cadMsg');$('cadOk').hidden=true;
-  if(!m)return msg(out,'Digite os 11 números do CPF.',true);if(!uid)return msg(out,'Conectando… tente de novo em instantes.',true);
+  if(!m)return msg(out,'Digite os 11 números do CPF.',true);
   msg(out,'Procurando…');
-  try{const s=await C.comTempo(C.db.doc('colaboradores/'+m).get(),12000);if(!s.exists)return msg(out,'CPF não encontrado. Procure a comissão do desafio.',true);
-    achado={m,nome:s.data().nome||('CPF '+mascara(m))};$('cadNome').textContent=achado.nome;$('cadOk').hidden=false;msg(out,'')}
+  try{if(!uid)await C.comTempo(pronto,12000);
+    const f=await direto('/colaboradores/'+m);if(!f)return msg(out,'CPF não encontrado. Procure a comissão do desafio.',true);
+    achado={m,nome:texto(f,'nome')||('CPF '+mascara(m))};$('cadNome').textContent=achado.nome;$('cadOk').hidden=false;msg(out,'')}
   catch(err){msg(out,err&&err.code==='tempo'?C.semRede:'Sem conexão. O cadastro precisa de internet.',true)}});
 $('cadNao').addEventListener('click',()=>{$('cadOk').hidden=true;achado=null;$('cadMat').value='';$('cadMat').focus()});
 $('cadSim').addEventListener('click',async()=>{const out=$('cadMsg');if(!achado)return;
   msg(out,'Cadastrando…');
-  try{const v=await C.comTempo(C.db.doc('vinculos/'+achado.m).get(),12000);
-    if(v.exists&&v.data().uid!==uid)return msg(out,'Este CPF já foi cadastrado em outro lugar: outro celular, ou o Safari/navegador em vez do app da Tela de Início (eles guardam o cadastro separados). Abra o app onde você se cadastrou ou peça à comissão para resetar o celular.',true);
-    if(!v.exists){const dv=await C.comTempo(C.db.doc('dispositivos/'+uid).get(),12000);
-      if(dv.exists&&dv.data().matricula!==achado.m)return msg(out,'Este celular já está ligado a outro CPF. Procure a comissão.',true);
-      const b=C.db.batch();b.set(C.db.doc('vinculos/'+achado.m),{uid,criadoEm:ST()});b.set(C.db.doc('dispositivos/'+uid),{matricula:achado.m});await C.comTempo(b.commit(),15000)}
+  try{const [v,dv]=await Promise.all([direto('/vinculos/'+achado.m),direto('/dispositivos/'+uid)]);
+    if(v&&texto(v,'uid')!==uid)return msg(out,'Este CPF já foi cadastrado em outro lugar: outro celular, ou o Safari/navegador em vez do app da Tela de Início (eles guardam o cadastro separados). Abra o app onde você se cadastrou ou peça à comissão para resetar o celular.',true);
+    if(!v){
+      if(dv&&texto(dv,'matricula')!==achado.m)return msg(out,'Este celular já está ligado a outro CPF. Procure a comissão.',true);
+      await direto(':commit',{writes:[
+        {update:{name:nomeDoc('vinculos/'+achado.m),fields:{uid:{stringValue:uid}}},updateTransforms:[{fieldPath:'criadoEm',setToServerValue:'REQUEST_TIME'}],currentDocument:{exists:false}},
+        {update:{name:nomeDoc('dispositivos/'+uid),fields:{matricula:{stringValue:achado.m}}},currentDocument:{exists:false}}]})}
     msg(out,'');
     me={m:achado.m,nome:achado.nome};ls.set('ddg2-mat',me.m);ls.set('ddg2-nome',me.nome);telas();
     if(pendente){const p=pendente;pendente=null;processar(p)}}
