@@ -161,7 +161,7 @@ td.n,th.n{text-align:right;white-space:nowrap}
         </div>
       </section>
     </div>
-    <section class="card" style="margin-top:18px"><h2 class="h3">Colaboradores e celulares</h2><p class="mute small" style="margin:-6px 0 8px">Cada CPF fica ligado a um celular. Resetar tudo: apaga check-ins, pontos, quiz, horário de espera e o cadastro no celular; o CPF continua na lista para a pessoa se cadastrar de novo. Lixeira: apaga a pessoa e tudo dela (cadastro, celular, check-ins e quiz).</p>
+    <section class="card" style="margin-top:18px"><h2 class="h3">Colaboradores e celulares</h2><p class="mute small" style="margin:-6px 0 8px">Cada CPF fica ligado a um celular. Trocar celular: libera o CPF para um novo cadastro (outro celular ou navegador) e mantém pontos, check-ins e quiz. Resetar tudo: apaga check-ins, pontos, quiz, horário de espera e o cadastro no celular; o CPF continua na lista para a pessoa se cadastrar de novo. Lixeira: apaga a pessoa e tudo dela (cadastro, celular, check-ins e quiz).</p>
       <div class="scroll"><table class="stack"><thead><tr><th>Nome</th><th>CPF</th><th>App</th><th></th></tr></thead><tbody id="cRows"></tbody></table></div>
       <div style="margin-top:14px"><button class="btn alt" id="cTudo" style="color:#b42318;display:inline-flex;align-items:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>Apagar todos os colaboradores</button>
         <div id="cTudoConf" hidden style="margin-top:10px"><p class="small" style="margin:0 0 8px;color:#b42318">Apaga <b>todos</b>: cadastros, celulares, check-ins e respostas de quiz. Não tem como desfazer. Se precisar do histórico, baixe o Excel antes. Digite <b>APAGAR</b> para confirmar.</p>
@@ -320,7 +320,7 @@ function render(){const mo=$('pMonth').value,y=+mo.slice(0,4),hoje=dia(new Date(
     .filter(r=>!q||r.k.toLowerCase().includes(q)||r.n.toLowerCase().includes(q)).sort((a,b)=>b.m-a.m||b.yd-a.yd||a.n.localeCompare(b.n));
   $('rPeople').innerHTML=lin.length?lin.map(r=>`<tr><td><strong>${esc(r.n||'—')}</strong></td><td>${esc(r.k)}</td><td class="n">${fmt(r.h)}</td><td class="n">${fmt(r.m)}</td><td class="n">${fmt(r.y)}</td><td class="n"><strong>${fmt(r.yd)}</strong></td><td>${esc(r.last)}</td><td><span class="tag ${r.app?'on':'off'}">${r.app?'Cadastrado':'Sem cadastro'}</span></td></tr>`).join(''):'<tr><td colspan="8" class="mute">Nenhum colaborador.</td></tr>';
   const cm=[...new Set([...Object.keys(colab),...Object.keys(vinc)])].sort((a,b)=>(nome(a)||a).localeCompare(nome(b)||b));
-  $('cRows').innerHTML=cm.length?cm.map(k=>`<tr><td><strong>${esc(nome(k)||'—')}</strong></td><td>${esc(k)}</td><td><span class="tag ${vinc[k]?'on':'off'}">${vinc[k]?'Celular ligado':'Sem cadastro no app'}</span></td><td style="white-space:nowrap"><button class="btn alt" data-lib="${esc(k)}" style="min-height:40px;padding:0 12px">${libConf===k?'Apaga tudo. Toque de novo':'Resetar tudo'}</button> <button class="ib${delConf===k?' sure':''}" data-del="${esc(k)}" aria-label="Remover ${esc(nome(k)||k)}" title="Remover do cadastro">${TRASH}${delConf===k?' Remover tudo?':''}</button></td></tr>`).join(''):'<tr><td colspan="4" class="mute">Nenhum colaborador cadastrado.</td></tr>';
+  $('cRows').innerHTML=cm.length?cm.map(k=>`<tr><td><strong>${esc(nome(k)||'—')}</strong></td><td>${esc(k)}</td><td><span class="tag ${vinc[k]?'on':'off'}">${vinc[k]?'Celular ligado':'Sem cadastro no app'}</span></td><td style="white-space:nowrap">${vinc[k]?`<button class="btn" data-tro="${esc(k)}" style="min-height:40px;padding:0 12px">${troConf===k?'Toque de novo':'Trocar celular'}</button> `:''}<button class="btn alt" data-lib="${esc(k)}" style="min-height:40px;padding:0 12px">${libConf===k?'Apaga tudo. Toque de novo':'Resetar tudo'}</button> <button class="ib${delConf===k?' sure':''}" data-del="${esc(k)}" aria-label="Remover ${esc(nome(k)||k)}" title="Remover do cadastro">${TRASH}${delConf===k?' Remover tudo?':''}</button></td></tr>`).join(''):'<tr><td colspan="4" class="mute">Nenhum colaborador cadastrado.</td></tr>';
   if($('v-checkins').classList.contains('on'))lRender()}
 $('pMonth').addEventListener('change',render);$('pSearch').addEventListener('input',render);
 
@@ -367,14 +367,22 @@ $('cSave').addEventListener('click',async()=>{const out=$('cMsg');
   if(!items.length)return msg(out,'Nenhuma linha válida.',true);msg(out,'Salvando…');
   try{for(let i=0;i<items.length;i+=400){const b=db.batch();items.slice(i,i+400).forEach(([m,n])=>b.set(db.doc('colaboradores/'+m),{nome:n}));await b.commit()}msg(out,items.length+' cadastros salvos.');$('cList').value=''}catch(e){msg(out,'Não foi possível salvar.',true)}});
 $('cRows').addEventListener('click',async e=>{const d=e.target.closest('[data-del]');
-  if(d){const m=d.dataset.del;if(delConf!==m){delConf=m;libConf=null;render();return}delConf=null;render();
+  if(d){const m=d.dataset.del;troConf=null;if(delConf!==m){delConf=m;libConf=null;render();return}delConf=null;render();
     try{const v=vinc[m],refs=[db.doc('colaboradores/'+m),db.doc('vinculos/'+m),db.doc('estado/'+m),
         ...all.filter(c=>c.matricula===m&&c.id).map(c=>db.doc('checkins/'+c.id)),
         ...respQ.filter(r=>r.matricula===m).map(r=>db.doc('quizRespostas/'+r.quizId+'_'+m))];
       if(v&&v.uid)refs.push(db.doc('dispositivos/'+v.uid),db.doc('pushSubs/'+v.uid));
       await apagar(refs);msg($('note'),'CPF '+m+' removido: cadastro, celular, check-ins e quiz apagados.')}
     catch(err){msg($('note'),'Não foi possível remover o CPF '+m+'.',true)}return}
-  const b=e.target.closest('[data-lib]');if(!b)return;const m=b.dataset.lib,v=vinc[m];
+  const t=e.target.closest('[data-tro]');
+  if(t){const m=t.dataset.tro;if(troConf!==m){troConf=m;delConf=libConf=null;render();return}troConf=null;render();
+    /* só solta o celular: check-ins, pontos, quiz e tempo de espera continuam */
+    try{const v=vinc[m],refs=[db.doc('vinculos/'+m)];
+      for(const c of ['dispositivos','pushSubs']){const q=await db.collection(c).where('matricula','==',m).get({source:'server'});q.docs.forEach(d=>refs.push(d.ref))}
+      if(v&&v.uid)refs.push(db.doc('dispositivos/'+v.uid),db.doc('pushSubs/'+v.uid));
+      await apagar(refs);msg($('note'),'CPF '+m+' liberado. Os pontos foram mantidos; a pessoa já pode se cadastrar no novo celular ou navegador.')}
+    catch(err){msg($('note'),'Não foi possível liberar o celular. Verifique a internet e tente de novo.',true)}return}
+  const b=e.target.closest('[data-lib]');if(!b)return;const m=b.dataset.lib,v=vinc[m];troConf=null;
   if(libConf!==m){libConf=m;delConf=null;render();return}libConf=null;render();
   /* reset total: cadastro no celular, check-ins, pontos, quiz e tempo de espera (o CPF continua na lista) */
   try{const refs=[db.doc('vinculos/'+m),db.doc('estado/'+m)];
@@ -405,7 +413,7 @@ $('mSave').addEventListener('click',async()=>{const out=$('mMsg'),m=cpf($('mMat'
 /* apaga muitos documentos em lotes */
 async function apagar(refs){for(let i=0;i<refs.length;i+=400){const b=db.batch();refs.slice(i,i+400).forEach(r=>b.delete(r));await b.commit()}}
 const TRASH='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>';
-let delConf=null,libConf=null,qDelConf=null;
+let delConf=null,libConf=null,troConf=null,qDelConf=null;
 const DLICO='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>';
 /* planilha de um quiz: quem respondeu, o que marcou em cada pergunta e o resultado */
 async function planilhaQuiz(id){if(typeof XLSX==='undefined')return msg($('note'),'O gerador de Excel não carregou. Recarregue a página.',true);

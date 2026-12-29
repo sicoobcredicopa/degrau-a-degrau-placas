@@ -186,7 +186,7 @@ $('cadNao').addEventListener('click',()=>{$('cadOk').hidden=true;achado=null;$('
 $('cadSim').addEventListener('click',async()=>{const out=$('cadMsg');if(!achado)return;
   msg(out,'Cadastrando…');
   try{const [v,dv]=await Promise.all([direto('/vinculos/'+achado.m),direto('/dispositivos/'+uid)]);
-    if(v&&texto(v,'uid')!==uid)return msg(out,'Este CPF já foi cadastrado em outro lugar: outro celular, ou o Safari/navegador em vez do app da Tela de Início (eles guardam o cadastro separados). Abra o app onde você se cadastrou ou peça à comissão para resetar o celular.',true);
+    if(v&&texto(v,'uid')!==uid)return msg(out,'Este CPF já foi cadastrado em outro lugar: outro celular, ou o Safari/navegador em vez do app da Tela de Início (eles guardam o cadastro separados). Abra o app onde você se cadastrou ou peça à comissão para tocar em Trocar celular no painel (os pontos são mantidos).',true);
     if(!v){
       if(dv&&texto(dv,'matricula')!==achado.m)return msg(out,'Este celular já está ligado a outro CPF. Procure a comissão.',true);
       await direto(':commit',{writes:[
