@@ -157,7 +157,8 @@ if(!C.configurado){$('aviso').hidden=false;$('aviso').textContent='O app ainda n
 else{
   firebase.auth().onAuthStateChanged(async u=>{if(!u){const tentar=async()=>{try{await C.comTempo(firebase.auth().signInAnonymously(),12000);$('aviso').hidden=true}catch(e){$('aviso').hidden=false;$('aviso').textContent=C.semRede+' Tentando de novo…';setTimeout(tentar,8000)}};tentar();return}
     uid=u.uid;chegou();telas();conferirServidor();
-    if(pendente&&me.m){const p=pendente,t=lidoEm;pendente=null;lidoEm=0;processar(p,t)}
+    if(pendente&&me.m){const p=pendente;pendente=null;processar(p)}
+    enviarFila();
     /* a conferência do cadastro roda em paralelo: não atrasa o check-in */
     if(me.m)C.db.doc('vinculos/'+me.m).get().then(v=>{if(v.exists&&v.data().uid!==uid||(!v.exists&&!v.metadata.fromCache))limparCadastro()}).catch(()=>{});
   });
@@ -240,11 +241,11 @@ function ticket(ok,a,t,tit,status){$('ticket').hidden=false;$('ticket').classLis
 
 let ocupado=false;
 /* ---------- dados ao vivo (lidos em segundo plano, nunca travam a leitura do QR) ---------- */
-let gCfg={},lidoEm=0,ultimaLeitura=null,estLive=null,quizCfg=null,quizResp=false,ouvindo=null,unsubResp=null,quizDoc=null,unsubDoc=null;
+let gCfg={},ultimaLeitura=null,estLive=null,quizCfg=null,quizResp=false,ouvindo=null,unsubResp=null,quizDoc=null,unsubDoc=null;
 /* a comissão removeu ou resetou esta matrícula: o app volta para o cadastro na hora */
 function limparCadastro(){const old=me.m;if(!old)return;
   /* a placa recém-lida fica guardada para registrar depois do novo cadastro */
-  if(ultimaLeitura&&Date.now()-ultimaLeitura.t<30000)pendente=ultimaLeitura.txt;soltarLeitura();lidoEm=0;
+  if(ultimaLeitura&&Date.now()-ultimaLeitura.t<30000)pendente=ultimaLeitura.txt;gravarFila(fila().filter(x=>x.m!==old));
   pararOuvir();hist=hist.filter(h=>h.m!==old);save();ls.set('ddg2-sub','');ls.set('ddg2-aviso','');
   try{Object.keys(localStorage).filter(k=>k.startsWith('ddg2-qr-')&&k.endsWith('-'+old)).forEach(k=>localStorage.removeItem(k))}catch(e){}
   me={m:'',nome:''};ls.set('ddg2-mat','');ls.set('ddg2-nome','');estLive=null;quizCfg=null;quizResp=false;
@@ -307,49 +308,81 @@ async function ultimosNoServidor(){
     hist.forEach(h=>{if(h.m!==me.m||h.quiz||h.st!=='pendente')return;const k='a'+h.a;if(!por[k]||h.ms>por[k])por[k]=h.ms;if(h.ms>ult)ult=h.ms});
     return {por,ult}
   }catch(x){return null}}
-const soltarLeitura=()=>ls.set('ddg2-lido','');
-async function processar(txt,lidoAntes){const q=ler(txt);const out=$('msg');
+/* ---------- envio: sai no instante da leitura, sem esperar o resto do app abrir ---------- */
+const fila=()=>{try{return JSON.parse(ls.get('ddg2-fila')||'[]')}catch(e){return []}};
+const gravarFila=f=>ls.set('ddg2-fila',JSON.stringify(f));
+const guardarTok=t=>ls.set('ddg2-tok',JSON.stringify(t));
+if(C.configurado)firebase.auth().onIdTokenChanged(u=>{if(u)u.getIdTokenResult().then(r=>guardarTok({t:r.token,v:Date.parse(r.expirationTime),r:u.refreshToken})).catch(()=>{})});
+async function token(){
+  let c=null;try{c=JSON.parse(ls.get('ddg2-tok')||'null')}catch(e){}
+  if(c&&c.t&&c.v-Date.now()>60000)return c.t;
+  if(c&&c.r){const r=await C.comTempo(fetch(C.tokenUrl,{method:'POST',keepalive:true,headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=refresh_token&refresh_token='+encodeURIComponent(c.r)}),10000);
+    if(r.ok){const j=await r.json();guardarTok({t:j.id_token,v:Date.now()+(+j.expires_in)*1000,r:j.refresh_token});return j.id_token}}
+  await C.comTempo(pronto,12000);return firebase.auth().currentUser.getIdToken()}
+const I=n=>({integerValue:String(n)}),Sv=v=>({stringValue:String(v)}),agoraSrv=f=>({fieldPath:f,setToServerValue:'REQUEST_TIME'});
+function gravacoes(x){const k='a'+x.a;return [
+  {update:{name:nomeDoc('estado/'+x.m),fields:{ultimoAndar:I(x.a),cel:I(x.ms),porCel:{mapValue:{fields:{[k]:I(x.ms)}}}}},
+    updateMask:{fieldPaths:['ultimoAndar','cel','porCel.'+k]},updateTransforms:[agoraSrv('ultimoTs'),agoraSrv('por.'+k)]},
+  {update:{name:nomeDoc('checkins/'+x.id),fields:{matricula:Sv(x.m),andar:I(x.a),degraus:I(dg(x.a)),codigo:Sv(x.c),origem:Sv('placa'),tsCel:I(x.ms)}},
+    updateTransforms:[agoraSrv('ts')],currentDocument:{exists:false}}]}
+const enviando=new Set();
+async function enviar(x){if(enviando.has(x.id))return;enviando.add(x.id);
+  try{const t=await token();
+    const r=await C.comTempo(fetch(C.fsRest+':commit',{method:'POST',keepalive:true,cache:'no-store',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({writes:gravacoes(x)})}),15000);
+    if(r.ok||r.status===409)resultado(x,true);
+    else if(r.status===403||r.status===400){
+      /* pode ser reenvio de um check-in que já tinha chegado (app fechado antes da resposta) */
+      const g=await C.comTempo(fetch(C.fsRest+'/estado/'+x.m,{cache:'no-store',headers:{Authorization:'Bearer '+t}}),10000).catch(()=>null);
+      const j=g&&g.ok?await g.json():null,p=j&&j.fields&&j.fields.porCel&&j.fields.porCel.mapValue.fields['a'+x.a];
+      resultado(x,!!p&&+p.integerValue===x.ms)}
+    else if(r.status===401)ls.set('ddg2-tok','');
+  }catch(e){/* sem internet: continua na fila */}finally{enviando.delete(x.id)}}
+function enviarFila(){if(C.configurado&&navigator.onLine!==false)fila().filter(x=>x.m===me.m).forEach(enviar)}
+function resultado(x,ok){if(!fila().some(y=>y.id===x.id))return;gravarFila(fila().filter(y=>y.id!==x.id));
+  const item=hist.find(h=>h.m===x.m&&h.a===x.a&&h.ms===x.ms);if(item){item.st=ok?'confirmado':'recusado';save();render()}
+  const naTela=ultimaLeitura&&ultimaLeitura.id===x.id;
+  if(ok){if(naTela||!ultimaLeitura){if(!$('ticket').hidden)$('tkS').textContent='Confirmado no sistema.'}verQuiz(true);return}
+  recemCheckin=false;fecharAvisoQuiz();verQuiz();ticket(false,x.a,new Date(x.ms),'Check-in recusado','Verificando o motivo…');
+  pronto.then(()=>motivoRecusa(x.a,x.ms)).then(t=>{$('tkS').textContent=t})}
+addEventListener('online',enviarFila);addEventListener('pagehide',enviarFila);
+document.addEventListener('visibilitychange',enviarFila);setInterval(enviarFila,10000);
+/* alerta na tela de que o check-in não pode ser feito */
+function alerta(a,quando,titulo,texto){ticket(false,a,quando,titulo,texto);msg($('msg'),'')}
+async function processar(txt){const q=ler(txt);const out=$('msg');
   if(!q)return msg(out,'Este QR Code não é de uma placa do Desafio Degrau a Degrau.',true);
   if(!C.configurado)return msg(out,'O app ainda não foi ligado ao banco de dados.',true);
   if(!me.m){pendente=txt;msg($('cadMsg'),'Faça seu cadastro para registrar o check-in desta placa.');return}
   if(ocupado)return;ocupado=true;
   try{
-    const agora=new Date(lidoAntes||Date.now()),h=gCfg.horario||null;let intMin=+(gCfg.intervaloMin||C.intervaloMesmoAndarMin);
-    const barrar=t=>{soltarLeitura();$('ticket').hidden=true;msg(out,t,true)};
-    if(h&&h.ativo){const hr=C.horaNum(agora);if(hr<h.ini||hr>=h.fim)return barrar('Check-in só vale das '+h.ini+'h às '+h.fim+'h.')}
-    let u=ultimos();
-    const preso=x=>(x.por['a'+q.a]&&agora-x.por['a'+q.a]<intMin*60000)||(x.ult&&agora-x.ult<C.minEntreAndaresSeg*1000);
-    ultimaLeitura={txt,t:Date.now()};
-    if(!uid){
-      /* a conexão ainda está abrindo: mostra o check-in já, guarda a leitura e envia em seguida */
-      pendente=txt;lidoEm=agora.getTime();
-      if(preso(u)){msg(out,'Conferindo…');return}
-      ls.set('ddg2-lido',JSON.stringify({m:me.m,txt,t:lidoEm}));
-      ticket(true,q.a,agora,'Check-in registrado!','Enviando…');msg(out,'');
-      setTimeout(()=>{if(lidoEm)$('tkS').textContent='Sem internet agora. Deixe o app aberto, ou abra de novo depois, para enviar.'},8000);
-      return}
-    if(preso(u)&&navigator.onLine){const [s,g]=await Promise.all([ultimosNoServidor(),direto('/config/geral').catch(()=>null)]);if(s)u=s;
-      const iv=g&&g.intervaloMin;if(iv)intMin=+(iv.integerValue||iv.doubleValue)||intMin}
-    const pa=u.por['a'+q.a];
-    if(pa){const p2=agora-pa,lim=intMin*60000;if(p2<lim){const f=Math.ceil((lim-p2)/60000);return barrar('Check-in sequencial não permitido. Você já fez check-in no '+q.a+'º andar. Aguarde '+(intMin%60===0?(intMin/60)+(intMin===60?' hora':' horas'):intMin+' minutos')+' para repetir: faltam '+f+' min.')}}
-    if(u.ult&&agora-u.ult<C.minEntreAndaresSeg*1000)return barrar('Calma! Espere alguns segundos entre um andar e outro.');
-    soltarLeitura();
-    /* mostra na hora e grava em segundo plano (estado + check-in juntos) */
-    /* cel = hora da leitura no celular: vale mesmo que o envio aconteça depois, sem internet agora */
-    const eRef=C.db.doc('estado/'+me.m),k='a'+q.a,lido=agora.getTime();
-    const b=C.db.batch();
-    b.set(eRef,{ultimoTs:ST(),ultimoAndar:q.a,por:{[k]:ST()},cel:lido,porCel:{[k]:lido}},{merge:true});
-    b.set(C.db.collection('checkins').doc(),{matricula:me.m,andar:q.a,degraus:dg(q.a),ts:ST(),codigo:q.c,origem:'placa',tsCel:lido});
-    const item={m:me.m,a:q.a,ms:lido,st:'pendente'};hist.unshift(item);save();render();
-    ticket(true,q.a,agora,'Check-in registrado!','Enviando…');msg(out,'');
-    recemCheckin=true;verQuiz(true);
-    let feito=false;const t=setTimeout(()=>{if(!feito)$('tkS').textContent='Sem internet agora. O check-in será enviado sozinho quando a conexão voltar.'},6000);
-    b.commit().then(()=>{feito=true;clearTimeout(t);item.st='confirmado';save();render();$('tkS').textContent='Confirmado no sistema.';verQuiz(true)})
-     .catch(err=>{feito=true;clearTimeout(t);recemCheckin=false;fecharAvisoQuiz();item.st='recusado';save();render();verQuiz();
-       ticket(false,q.a,agora,'Check-in recusado','Verificando o motivo…');
-       if(err&&err.code==='permission-denied')motivoRecusa(q.a,lido).then(t=>{$('tkS').textContent=t});else $('tkS').textContent='Não foi possível registrar. Tente de novo.'});
+    const agora=new Date(),h=gCfg.horario||null,intMin=+(gCfg.intervaloMin||C.intervaloMesmoAndarMin);
+    if(h&&h.ativo){const hr=C.horaNum(agora);if(hr<h.ini||hr>=h.fim)return alerta(q.a,agora,'Check-in não permitido','Check-in só vale das '+h.ini+'h às '+h.fim+'h.')}
+    ultimaLeitura={txt,t:Date.now(),id:''};
+    const bloqueio=motivoLocal(q.a,agora,ultimos(),intMin);
+    if(bloqueio){alerta(q.a,agora,'Check-in não permitido',bloqueio);conferirBloqueio(txt,q,agora,ultimaLeitura);return}
+    registrar(q,agora);
   }finally{ocupado=false;if(location.hash)try{history.replaceState(null,'',location.pathname)}catch(e){}}
 }
+function motivoLocal(a,agora,u,intMin){const pa=u.por['a'+a],lim=intMin*60000;
+  if(pa&&agora-pa<lim){const f=Math.ceil((lim-(agora-pa))/60000);return 'Você já fez check-in no '+a+'º andar. É preciso esperar '+intMin+' minutos para repetir: faltam '+f+' min.'}
+  if(u.ult&&agora-u.ult<C.minEntreAndaresSeg*1000)return 'Calma! Espere alguns segundos entre um andar e outro.';
+  return ''}
+/* o alerta já está na tela; confere no servidor se a comissão resetou ou zerou e, nesse caso, registra */
+async function conferirBloqueio(txt,q,agora,leitura){
+  try{await C.comTempo(pronto,12000);
+    const [s,g]=await Promise.all([ultimosNoServidor(),direto('/config/geral').catch(()=>null)]);
+    if(!s||ultimaLeitura!==leitura)return;
+    const iv=g&&g.intervaloMin,min=+((iv&&(iv.integerValue||iv.doubleValue))||gCfg.intervaloMin||C.intervaloMesmoAndarMin);
+    const b=motivoLocal(q.a,agora,s,min);
+    if(b)$('tkS').textContent=b;else registrar(q,agora)}catch(e){}}
+/* mostra na hora, põe na fila e envia */
+function registrar(q,agora){
+  const lido=agora.getTime(),x={id:C.db.collection('checkins').doc().id,m:me.m,a:q.a,c:q.c,ms:lido};
+  if(ultimaLeitura)ultimaLeitura.id=x.id;
+  gravarFila(fila().concat(x));
+  hist.unshift({m:me.m,a:q.a,ms:lido,st:'pendente'});save();render();
+  ticket(true,q.a,agora,'Check-in registrado!','Enviando…');msg($('msg'),'');
+  recemCheckin=true;enviar(x);verQuiz(true);
+  setTimeout(()=>{if(fila().some(y=>y.id===x.id)&&ultimaLeitura&&ultimaLeitura.id===x.id)$('tkS').textContent='Sem internet agora. O check-in será enviado sozinho quando a conexão voltar.'},8000)}
 /* quando o sistema recusa, descobre o motivo para mostrar na tela */
 async function motivoRecusa(andar,lido){
   try{const [v,e,g]=await Promise.all([direto('/vinculos/'+me.m),direto('/estado/'+me.m),direto('/config/geral')]);
@@ -442,16 +475,14 @@ $('qzEnviar').addEventListener('click',async()=>{const out=$('qzMsg'),n=+$('qzPe
   quizResp=true;ls.set('ddg2-qr-'+qzAtual.id+'-'+me.m,'1');if(acertou){hist.unshift({m:me.m,a:0,quiz:true,deg:bonus,ms:Date.now(),st:'confirmado'});save();render()}
   $('qzCta').hidden=true});
 
-function fromHash(){if(/p-[1-5]-/i.test(location.hash))return processar(location.hash);
-  /* leitura que ficou sem enviar (app fechado antes de a conexão abrir) */
-  try{const x=JSON.parse(ls.get('ddg2-lido')||'null');if(x&&x.m===me.m&&Date.now()-x.t<86400000)processar(x.txt,x.t)}catch(e){}}
+function fromHash(){if(/p-[1-5]-/i.test(location.hash))processar(location.hash)}
 /* pede ao celular para não apagar o cadastro guardado */
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
 $('abrir').hidden=!instalado();
 /* mostra a tela certa só depois de tudo carregado */
 try{gCfg=JSON.parse(ls.get('ddg2-geral')||'{}')||{}}catch(e){}
 telas();
-fromHash();addEventListener('hashchange',fromHash);
+fromHash();addEventListener('hashchange',fromHash);enviarFila();
 
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }

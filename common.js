@@ -20,6 +20,8 @@
   C.semRede = 'Sem conexão com o sistema nesta rede. Se estiver no Wi-Fi da empresa, tente pelo 4G/5G e avise a comissão.';
   // endereço direto do banco (usado para conferências rápidas, sem depender da conexão ao vivo)
   C.fsRest = 'https://firestore.googleapis.com/v1/projects/' + ((C.firebase && C.firebase.projectId) || '') + '/databases/(default)/documents';
+  // renovação do acesso, para enviar o check-in sem esperar o app carregar tudo
+  C.tokenUrl = 'https://securetoken.googleapis.com/v1/token?key=' + ((C.firebase && C.firebase.apiKey) || '');
   Object.assign(C, {
     esc: s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
     dia: d => { const p = partes(d); return p.year + "-" + p.month + "-" + p.day; },
