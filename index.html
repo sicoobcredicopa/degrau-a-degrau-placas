@@ -236,6 +236,7 @@ $('foto').addEventListener('change',e=>{const f=e.target.files[0];e.target.value
 function ler(txt){const m=String(txt||'').match(/p-([1-5])-([0-9a-z]{4,20})/i);return m?{a:+m[1],c:m[2].toLowerCase()}:null}
 function ticket(ok,a,t,tit,status){$('ticket').hidden=false;$('ticket').classList.toggle('bad',!ok);$('tkT').textContent=tit;
   $('tkIco').querySelector('circle').setAttribute('fill',ok?'#7DB61C':'#b42318');
+  $('tkIco').querySelector('path').setAttribute('d',ok?'M22 37l10 10 19-21':'M24 24l24 24M48 24L24 48');
   $('tkA').textContent=a+'º';$('tkD').textContent=br(t).slice(0,5);$('tkH').textContent=hora(t);$('tkP').textContent=ok?'+'+dg(a)+' degraus':'';$('tkS').textContent=status||'';
   $('ticket').scrollIntoView({behavior:'smooth',block:'center'})}
 
@@ -362,8 +363,9 @@ async function processar(txt){const q=ler(txt);const out=$('msg');
     registrar(q,agora);
   }finally{ocupado=false;if(location.hash)try{history.replaceState(null,'',location.pathname)}catch(e){}}
 }
+const regraRepetir=min=>'Não é permitido fazer check-in sequencial no mesmo andar. Só após '+min+' minutos.';
 function motivoLocal(a,agora,u,intMin){const pa=u.por['a'+a],lim=intMin*60000;
-  if(pa&&agora-pa<lim){const f=Math.ceil((lim-(agora-pa))/60000);return 'Você já fez check-in no '+a+'º andar. É preciso esperar '+intMin+' minutos para repetir: faltam '+f+' min.'}
+  if(pa&&agora-pa<lim)return regraRepetir(intMin);
   if(u.ult&&agora-u.ult<C.minEntreAndaresSeg*1000)return 'Calma! Espere alguns segundos entre um andar e outro.';
   return ''}
 /* o alerta já está na tela; confere no servidor se a comissão resetou ou zerou e, nesse caso, registra */
@@ -389,7 +391,7 @@ async function motivoRecusa(andar,lido){
     if(!v||texto(v,'uid')!==uid)return 'O cadastro deste celular foi resetado. Faça o cadastro de novo.';
     const mapa=(c)=>(e&&e[c]&&e[c].mapValue&&e[c].mapValue.fields)||{},k='a'+andar,cel=mapa('porCel')[k],srv=mapa('por')[k];
     const ult=cel?+cel.integerValue:srv?new Date(srv.timestampValue).getTime():0,iv=g&&g.intervaloMin,min=+((iv&&(iv.integerValue||iv.doubleValue))||C.intervaloMesmoAndarMin);
-    if(ult&&lido-ult<min*60000)return 'Você já registrou o '+andar+'º andar às '+hora(new Date(ult))+'. Aguarde o intervalo para repetir.';
+    if(ult&&lido-ult<min*60000)return regraRepetir(min);
     const h=g&&g.horario&&g.horario.mapValue&&g.horario.mapValue.fields;
     if(h&&h.ativo&&h.ativo.booleanValue){const hr=C.horaNum(new Date(lido)),ini=+h.ini.integerValue,fim=+h.fim.integerValue;if(hr<ini||hr>=fim)return 'Check-in só vale das '+ini+'h às '+fim+'h.'}
     return 'Esta placa está com um código antigo. Avise a comissão para imprimir a placa atual do '+andar+'º andar.';
